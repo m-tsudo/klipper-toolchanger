@@ -194,6 +194,8 @@ class Toolchanger:
                                     self.cmd_VERIFY_TOOL_DETECTED)
         self.gcode.register_command("ADJUST_Z_AFTER_TOOL_NOZZLE_HOME",
                                     self.cmd_ADJUST_Z_AFTER_TOOL_NOZZLE_HOME)
+        self.gcode.register_command("ADJUST_Z_AFTER_TOOL_NOZZLE_TOUCH_HOME",
+                                    self.cmd_ADJUST_Z_AFTER_TOOL_NOZZLE_TOUCH_HOME)
         self.fan_switcher = None
         self.tool_probe_endstop = None
         self.validate_tool_timer = None
@@ -713,9 +715,17 @@ class Toolchanger:
             raise gcmd.error("ADJUST_Z_AFTER_TOOL_NOZZLE_HOME - no active tool")
         self._adjust_z_position_for_tool(tool)
 
-    def _adjust_z_position_for_tool(self, tool):
+    def cmd_ADJUST_Z_AFTER_TOOL_NOZZLE_TOUCH_HOME(self, gcmd):
+        tool = self.active_tool
+        if not tool:
+            raise gcmd.error("ADJUST_Z_AFTER_TOOL_NOZZLE_TOUCH_HOME - no active tool")
+        self._adjust_z_position_for_tool(tool, subtract_offset=True)
+
+    def _adjust_z_position_for_tool(self, tool, subtract_offset=False):
         z_offset = tool.gcode_z_offset
         if z_offset != 0.0:
+            if subtract_offset:
+                z_offset = - z_offset
             logging.info(f"Toolchanger: Adjusting Z position after homing move by {z_offset}")
             toolhead = self.printer.lookup_object('toolhead')
             pos = list(toolhead.get_position())
