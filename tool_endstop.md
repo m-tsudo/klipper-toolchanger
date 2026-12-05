@@ -50,7 +50,9 @@ It is `-1` when no numbered endstop is active.
 - `DETECT_ACTIVE_TOOL_ENDSTOP`: detect the only open endstop.
 - `START_TOOL_ENDSTOP_CRASH_DETECTION [T=<number>]`: detect the active endstop
   and start event-driven crash detection.
-- `STOP_TOOL_ENDSTOP_CRASH_DETECTION`: stop crash detection after queued moves.
+- `STOP_TOOL_ENDSTOP_CRASH_DETECTION`: wait for queued moves to finish, then stop
+  crash detection.
 
 Crash detection runs the configured `crash_gcode` if the selected tool's
-endstop remains triggered for `crash_mintime`.
+endstop remains triggered for `crash_mintime`. Changing the active endstop
+disarms crash detection.

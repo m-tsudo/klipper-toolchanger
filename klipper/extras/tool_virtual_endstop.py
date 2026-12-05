@@ -23,6 +23,7 @@ class ToolVirtualEndstop:
         self.last_query = {}
         self.crash_detection_active = False
         self.crash_lasttime = 0.
+        self.crash_generation = 0
         self.toolhead = None
         self.router = EndstopRouter(self.printer, self)
         self.printer.lookup_object('pins').register_chip('tool_endstop', self)
@@ -57,6 +58,7 @@ class ToolVirtualEndstop:
     def set_active_endstop(self, tool_endstop):
         if self.active_endstop == tool_endstop:
             return
+        self.stop_crash_detection()
         self.active_endstop = tool_endstop
         self.active_tool_number = (tool_endstop.tool_number
                                    if tool_endstop is not None
@@ -124,14 +126,15 @@ class ToolVirtualEndstop:
         if expected != number:
             raise gcmd.error('Cannot start crash detection: expected T%d, detected T%d'
                              % (expected, number))
-        self.crash_lasttime = 0.
+        self.stop_crash_detection()
         self.crash_detection_active = True
 
     def cmd_STOP_TOOL_ENDSTOP_CRASH_DETECTION(self, gcmd):
-        self.toolhead.register_lookahead_callback(
-            lambda print_time: self.stop_crash_detection())
+        self.toolhead.wait_moves()
+        self.stop_crash_detection()
 
     def stop_crash_detection(self):
+        self.crash_generation += 1
         self.crash_lasttime = 0.
         self.crash_detection_active = False
 
@@ -141,18 +144,25 @@ class ToolVirtualEndstop:
         if tool_endstop != self.active_endstop:
             return
         if is_triggered:
+            self.crash_generation += 1
+            generation = self.crash_generation
             self.crash_lasttime = eventtime
             self.reactor.register_callback(
-                lambda et: self._endstop_triggered_delayed(eventtime),
+                lambda et: self._endstop_triggered_delayed(
+                    tool_endstop, eventtime, generation),
                 eventtime + self.crash_mintime)
         else:
+            self.crash_generation += 1
             self.crash_lasttime = 0.
 
-    def _endstop_triggered_delayed(self, expected_eventtime):
-        if self.crash_lasttime != expected_eventtime:
+    def _endstop_triggered_delayed(self, tool_endstop, expected_eventtime,
+                                   generation):
+        if (generation != self.crash_generation
+                or tool_endstop != self.active_endstop
+                or self.crash_lasttime != expected_eventtime):
             return
         if self.crash_detection_active:
-            self.crash_detection_active = False
+            self.stop_crash_detection()
             self.crash_gcode.run_gcode_from_command()
 
     def setup_pin(self, pin_type, pin_params):

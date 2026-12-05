@@ -21,6 +21,7 @@ class ToolProbeEndstop:
         self.gcode_macro = self.printer.load_object(config, 'gcode_macro')
         self.crash_detection_active = False
         self.crash_lasttime = 0.
+        self.crash_generation = 0
         self.mcu_probe = EndstopRouter(self.printer)
         self.probe = ProbeRouter(self.printer)
         self.probe_offsets = self.probe
@@ -85,6 +86,7 @@ class ToolProbeEndstop:
     def set_active_probe(self, tool_probe):
         if self.active_probe == tool_probe:
             return
+        self.stop_crash_detection()
         self.active_probe = tool_probe
         if self.active_probe:
             self.probe.set_active_probe(tool_probe)
@@ -156,15 +158,16 @@ class ToolProbeEndstop:
             raise gcmd.error("Cannot start probe crash detection - no active tool")
         if expected_tool_number != self.active_tool_number:
             raise gcmd.error("Cannot start probe crash detection - expected tool not active")
-        self.crash_lasttime = 0.
+        self.stop_crash_detection()
         self.crash_detection_active = True
 
     cmd_STOP_TOOL_PROBE_CRASH_DETECTION_help = "Stop detecting tool crashes"
     def cmd_STOP_TOOL_PROBE_CRASH_DETECTION(self, gcmd):
-        # Clear when current print queue is finished
-        self.toolhead.register_lookahead_callback(lambda _: self.stop_crash_detection())
+        self.toolhead.wait_moves()
+        self.stop_crash_detection()
 
     def stop_crash_detection(self):
+        self.crash_generation += 1
         self.crash_lasttime = 0.
         self.crash_detection_active = False
 
@@ -174,18 +177,25 @@ class ToolProbeEndstop:
         if probe != self.active_probe:
             return
         if is_triggered:
+            self.crash_generation += 1
+            generation = self.crash_generation
             self.crash_lasttime = eventtime
-            self.reactor.register_callback(lambda _: self._probe_triggered_delayed(eventtime),
-                                           eventtime + self.crash_mintime)
+            self.reactor.register_callback(
+                lambda _: self._probe_triggered_delayed(
+                    probe, eventtime, generation),
+                eventtime + self.crash_mintime)
         else:
+            self.crash_generation += 1
             self.crash_lasttime = 0.
 
-    def _probe_triggered_delayed(self, expect_eventtime):
-        if self.crash_lasttime != expect_eventtime:
+    def _probe_triggered_delayed(self, probe, expect_eventtime, generation):
+        if (generation != self.crash_generation
+                or probe != self.active_probe
+                or self.crash_lasttime != expect_eventtime):
             # The trigger was cancelled
             return
         if self.crash_detection_active:
-            self.crash_detection_active = False
+            self.stop_crash_detection()
             self.crash_gcode.run_gcode_from_command()
 
 class ProbeRouter:

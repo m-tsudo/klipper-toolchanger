@@ -28,3 +28,7 @@ samples_tolerance_retries: 3
 
 # Gcodes
 Implements the regular [Probe commands](https://www.klipper3d.org/G-Codes.html#probe) .
+
+`START_TOOL_PROBE_CRASH_DETECTION [T=<number>]` enables crash detection.
+`STOP_TOOL_PROBE_CRASH_DETECTION` waits for queued moves to finish before
+disabling it. Changing the active probe disarms crash detection.
